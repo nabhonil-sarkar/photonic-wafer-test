@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git init *)",
+      "Bash(py -0p)",
+      "Bash(py -3.12 --version)"
+    ]
+  }
+}
+{
+  "includeCoAuthoredBy": false
+}

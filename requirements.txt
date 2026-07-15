@@ -1,0 +1,7 @@
+# photonic-bist — simulation dependencies (PLAN v4.1, Working Rule 4:
+# plain scientific Python only; no new heavyweight dependencies without asking)
+# Python 3.12 venv; versions pinned at 2026-07-15 repo reset.
+numpy==2.5.1
+scipy==1.18.0
+matplotlib==3.11.0
+pandas==3.0.3
