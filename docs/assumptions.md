@@ -1,8 +1,10 @@
 # Model Assumptions and Week-1 Definitions
 
 *Week 1 deliverable — photonic-bist project, PLAN v4.1.*
-*Draft v1 — 2026-07-15. Numeric values sourced from
-`notes/parameter-research.md`; reference numbers below match its list.*
+*v1.0 — 2026-07-15 (Week 1 baseline; committed in the repo's initial
+commit). Numeric values sourced from `notes/parameter-research.md`;
+reference numbers below match its list. Flagged items in §11 remain open —
+notably I_reference_min, to be revisited after the first Monte Carlo run.*
 
 **Sourcing discipline (PLAN v4.1):** every number in this document carries
 either a citation **[Ref N]** (literature-grounded) or an explicit
