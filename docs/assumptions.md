@@ -119,8 +119,8 @@ the model's dynamic range (instrument floor ≈ 128 µA / 20 nA ≈ 38 dB).
 
 **Stated asymmetry relevant to F1:** nominal waveguide loss (−0.75 dB) is a
 small slice of the budget next to the −3 dB coupler, and good-die coupling
-variation (σ ≈ 0.4 dB wafer + 0.25 dB touchdown, §7) is comparable to a mild
-F1 shift (+0.5 dB). Mild-F1 detectability therefore hinges on Architecture
+variation (σ = 0.3 dB wafer shift plus up to +0.3 dB radial, + 0.25 dB per
+touchdown, §7–§8) is comparable to a mild F1 shift (+0.5 dB). Mild-F1 detectability therefore hinges on Architecture
 B's cancellation of coupling variation — this is the asymmetry that makes
 the A/B experiment meaningful, and it is stated here up front.
 
@@ -162,7 +162,7 @@ Distributions below are good-die (fault-free) variation.
 |---|---|---|
 | Coupling-loss process shift | Normal in dB, σ = 0.3 dB | scaled from the ±1.2 dB across-wafer GC variation datapoint [Ref 7] (C-band) |
 | Waveguide α process shift | Normal, σ = 10% of nominal α | part of the 0.12/0.45 relative spread in [Ref 8], allocated across wafer + die levels (allocation = scenario assumption) |
-| Responsivity process shift | Normal, σ = 1.5% | small correlated component justified by 300 mm Si-thickness uniformity, 3σ = 0.75% [Ref 8] |
+| Responsivity process shift | Normal, σ = 1.5% | "small correlated component" justified by 300 mm Si-thickness uniformity, 3σ = 0.75% [Ref 8]; exact value = scenario assumption |
 | MZM V0 process shift | Normal, σ = 3% of Vπ (0.24 V) | (scenario assumption); wafer-level spread of phase-sensitive terms justified by within-wafer WDM-channel 3σ = 6.1 nm [Ref 8] |
 | Radial gradient | deterministic, §8 | — |
 
