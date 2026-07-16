@@ -45,7 +45,7 @@ __all__ = [
     "derive_upper_limit", "derive_two_sided_limits",
     "VariationModel", "VARIATION", "FAULT_SEVERITIES",
     "ALPHA_NOMINAL_DB_PER_CM", "L_MONITOR_CM", "TARGET_OVERKILL",
-    "sample_population_parameters", "measure_population",
+    "wafer_die_positions", "sample_population_parameters", "measure_population",
     "simulate_population", "generate_good_die_population",
     "derive_lower_limit", "architecture_decisions",
     "derive_limits", "apply_test_program",
@@ -315,12 +315,23 @@ FAULT_SEVERITIES = {
 TARGET_OVERKILL = 0.005  # assumptions.md section 10, declared week-1 value
 
 
+def wafer_die_positions(pitch: float = 0.125) -> np.ndarray:
+    """Square-grid die sites inside the unit-radius wafer, for wafer maps.
+    Returns (sites, 2) x/y in normalized wafer radius (~193 sites at the
+    default pitch). Pass as ``positions=`` with ``dies_per_wafer=len(...)``."""
+    axis = np.arange(-1.0 + pitch / 2.0, 1.0, pitch)
+    xx, yy = np.meshgrid(axis, axis)
+    pts = np.column_stack([xx.ravel(), yy.ravel()])
+    return pts[np.hypot(pts[:, 0], pts[:, 1]) <= 0.98]
+
+
 def sample_population_parameters(n_dies: int, rng, *, fault=None,
                                  severity="moderate",
                                  variation: VariationModel | None = VARIATION,
                                  nominal: DieParameters = NOMINAL,
                                  dies_per_wafer: int = 200,
-                                 wafers_per_run: int = 5):
+                                 wafers_per_run: int = 5,
+                                 positions=None):
     """Sample per-die physical parameters under the hierarchical model.
 
     Returns ``(params, gain, meta)``: ``params`` is a DieParameters whose
@@ -342,7 +353,18 @@ def sample_population_parameters(n_dies: int, rng, *, fault=None,
     run_of_wafer = np.arange(n_wafers) // int(wafers_per_run)
     n_runs = int(run_of_wafer[-1]) + 1
     run = run_of_wafer[wafer]
-    r = np.sqrt(rng.uniform(0.0, 1.0, n))   # uniform over the wafer disk
+    if positions is None:
+        # Uniform over the wafer disk; no die-site geometry (x/y NaN).
+        r = np.sqrt(rng.uniform(0.0, 1.0, n))
+        x = np.full(n, np.nan)
+        y = np.full(n, np.nan)
+    else:
+        # Structured die sites (wafer maps): dies fill each wafer's sites in
+        # order; use dies_per_wafer == len(positions).
+        pos = np.asarray(positions, dtype=float)
+        idx = np.arange(n) % len(pos)
+        x, y = pos[idx, 0], pos[idx, 1]
+        r = np.hypot(x, y)
 
     # Run-level draws (indexed onto dies).
     laser_db = rng.normal(0.0, v.laser_drift_db_sigma, n_runs)[run]
@@ -410,7 +432,8 @@ def sample_population_parameters(n_dies: int, rng, *, fault=None,
         i_dark_monitor=dark_mon, i_dark_reference=dark_ref,
         i_noise_sigma=nominal.i_noise_sigma,
     )
-    meta = pd.DataFrame({"run": run, "wafer": wafer, "r_radial": r})
+    meta = pd.DataFrame({"run": run, "wafer": wafer, "r_radial": r,
+                         "x": x, "y": y})
     return params, gain, meta
 
 
@@ -485,7 +508,8 @@ def simulate_population(n_dies: int, seed: int, *, fault=None,
                         variation: VariationModel | None = VARIATION,
                         nominal: DieParameters = NOMINAL,
                         dies_per_wafer: int = 200, wafers_per_run: int = 5,
-                        v_sweep=None, include_sweep: bool = True) -> pd.DataFrame:
+                        v_sweep=None, include_sweep: bool = True,
+                        positions=None) -> pd.DataFrame:
     """Generate one simulated population (good dies, or one fault class).
 
     ``seed`` is REQUIRED (Working Rule 5): calibration, evaluation, and
@@ -498,7 +522,7 @@ def simulate_population(n_dies: int, seed: int, *, fault=None,
     params, gain, meta = sample_population_parameters(
         n_dies, rng, fault=fault, severity=severity, variation=variation,
         nominal=nominal, dies_per_wafer=dies_per_wafer,
-        wafers_per_run=wafers_per_run)
+        wafers_per_run=wafers_per_run, positions=positions)
     meas = measure_population(
         params, gain, rng, nominal=nominal, include_sweep=include_sweep,
         v_sweep=DEFAULT_BIAS_SWEEP if v_sweep is None else v_sweep)

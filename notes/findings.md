@@ -108,3 +108,27 @@ escape 76% → 39%. The vertical slice's modest F4 gain (42% → 52% coverage)
 understated B's value because the two architectures' single thresholds
 landed at different achieved overkill. Trade-off curves, not point
 comparisons, are the fair instrument. (`sim/guardband_sensitivity.ipynb`)
+
+## F-11. Edge dies pay a fixed-limit tax; normalization flattens but does not erase it
+
+Over 50 held-out good wafers on the die grid, Architecture A's
+program-level overkill rises **3.1% (center) → 4.9% (outer annulus)**
+under fixed limits, because the §8 radial terms push good edge dies toward
+limits derived mostly from interior dies. Architecture B is flat
+(~3.2–3.5%): it cancels the radial *coupling* term, but the radial *α*
+term rides the monitor branch only and survives normalization — B reduces,
+not removes, the geographic bias. Radial-zone limits or edge guardbanding
+would be the production response. (`sim/wafer_maps.ipynb`)
+
+## F-12. Normalization hides common-mode process excursions — monitor the reference
+
+A wafer with a −1.0 dB coupling process excursion (all dies GOOD): Arch A
+fails **77%** of it (map lights up as optical-path bin — the excursion is
+unmissable but every kill is overkill), Arch B passes **97%** (correct
+screening — and no trace in the pass/fail record). The excursion is fully
+visible one level up: median I_reference drops −1.5 dB on that wafer.
+Recommendation for the test-flow section: keep B's normalized screening
+AND trend I_reference per wafer/run (SPC on a measurement the flow already
+takes) so common-mode excursions stay observable. Normalization trades
+process visibility for screening accuracy unless the reference is itself
+monitored. (`sim/wafer_maps.ipynb`)
