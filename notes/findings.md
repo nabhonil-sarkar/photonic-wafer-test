@@ -85,3 +85,26 @@ crossover: A 21.6% vs B 16.0%, against the moderate-severity ordering).
 The same hierarchical-correlation lesson as F-3, now on the fault side:
 report coverage with group-aware uncertainty, or simulate more wafers.
 (`sim/full_coverage.ipynb`)
+
+## F-9. Guardband uncertainty quantified: group count rules, and normalization stabilizes calibration
+
+30 replicate calibrations per size, 0.5% target, achieved overkill on a
+fixed 20k held-out population: Arch A's 10–90% band is **0.06–1.61% with 5
+calibration wafers**, still 0.27–0.80% at 50 wafers; dies/wafer constant
+throughout, so the improvement tracks wafer/run count, not die count.
+Second observation: **Arch B's band is far narrower at every size**
+(0.30–0.95% at 5 wafers) because M_norm cancels the wafer-level coupling
+shifts that dominate A's tail-quantile noise — reference normalization
+makes the limit easier to SET, a distinct benefit from screening power.
+Also: below ~0.5% target the achieved overkill is quantile-noise-limited;
+deep-tail targets (0.1–0.2%) are not actually realized.
+(`sim/guardband_sensitivity.ipynb`)
+
+## F-10. At equal achieved overkill, B helps F4 more than the single-threshold view suggested
+
+The escape-vs-overkill sweep shows B dominating A for BOTH faults at every
+operating point: at ~0.5% achieved overkill, F1 escape 46% → 7% and F4
+escape 76% → 39%. The vertical slice's modest F4 gain (42% → 52% coverage)
+understated B's value because the two architectures' single thresholds
+landed at different achieved overkill. Trade-off curves, not point
+comparisons, are the fair instrument. (`sim/guardband_sensitivity.ipynb`)
