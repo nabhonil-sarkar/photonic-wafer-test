@@ -66,7 +66,8 @@ methodology for a **simplified silicon-photonic optical path**.
   path."
 - **Proposed correlation strategy** — never "correlation result."
 - **"Plasmonic"** in the report; the engineer's exact phrase "plasma
-  photonics" preserved in `notes/` and clarified in the milestone email.
+  photonics" preserved in `notes/`. No confirmation pending (contact
+  lapsed, 2026-07-16).
 - Transmission factors are **T_x** (linear ratios, 0–1), never L_x.
 
 ## Origin & Audience
@@ -81,9 +82,11 @@ must appear naturally: DFT, fault coverage, test escapes, overkill,
 guardbands, wafer sort, bins, yield, proposed wafer↔final-test correlation
 strategy.
 
-**Relationship strategy:** the light-source question he raised lives as
-Appendix A. The weeks-4–5 milestone is a *complete minimum study* designed
-to be sendable even if the project stalls afterward.
+**(Amended 2026-07-16 — contact lapsed; no milestone email.)** The
+light-source question lives on as Appendix A, reframed: it answers the
+question any reviewer of this project would ask — "why not put the test
+source on-chip?". The weeks-4–5 vertical slice remains a *complete minimum
+study* and is still the stall-rule payload.
 
 ## Device Model
 
@@ -312,9 +315,10 @@ framing sentence carries over verbatim.
       target overkill → escape and overkill numbers → one plot showing the
       effect of reference normalization. Appendix A drafted in parallel
       (2 evenings).
-      **→ SENDABLE MILESTONE at end of week 5: email the Marvell contact
-      the A-vs-B result + Appendix A draft + the plasmonics terminology
-      question. Complete, defensible mini-study. Everything after is bonus.**
+      **→ MILESTONE at end of week 5: A-vs-B result + Appendix A draft =
+      complete, defensible mini-study (the stall-rule payload). Everything
+      after is bonus.** *(2026-07-16: milestone email cancelled — contact
+      lapsed; see Status Log.)*
       *Trim rule if squeezed:* **retain both Architectures A and B**, but
       reduce to F1 only, one severity, one metric, one target-overkill
       setting, one comparison figure. Carry the F1/F4 non-identifiability
@@ -427,3 +431,4 @@ Appendix A; "loopback" → "monitor path"; correlation section retitled
 | 2026-07-15 | **Weeks 2–3: nominal model built.** `sim/bist_model.py` (importable: dB↔linear helpers, four measurement equations, MZM transfer with V0=peak convention, M_norm + I_reference_min validity check, seed-required population stubs, link budget, `verify_nominal()` self-test) + `sim/nominal_model_demo.ipynb` (7 code cells, verified top-to-bottom via plain-python cell runner — jupyter not installed per rule 4). Nominal: −8.25 dBm → 127.15 µA monitor, 40.7 µA reference, M_norm 3.125 valid, ER 19.96 dB, peak at V0. **Modelling nit raised (rule 15):** assumptions §3 formula's true peak is T_IL·(1+m)/2 = 0.99·T_IL, so §5's "−8.21 dBm / 128 µA" (which treated the MZM stage as exactly T_IL) is 0.04 dB off the formula-exact −8.25/127.1; formula implemented as documented, §5 one-line clarification proposed, awaiting user OK. No fault injection / variation yet (week 4). Committed, NOT pushed (rule 16) | User: review + push; decide on §5 clarification; then week 4 vertical slice |
 | 2026-07-16 | **assumptions.md §5 corrected (rule 15, user-approved):** MZM stage −4.00 → −4.04 dB (formula peak T_IL·(1+m)/2), budget now formula-exact −8.25 dBm / 127.1 µA; M_norm 127/41; verified by `verify_nominal()` | Weeks 4–5 vertical slice |
 | 2026-07-16 | **Weeks 4–5 VERTICAL SLICE COMPLETE.** Hierarchical variation sampling (§7–§8 incl. radial terms) + F1/F4 injection (moderate) in `bist_model.py`; `simulate_population()` (seed REQUIRED), `derive_lower_limit()` (good-die calibration data only), `architecture_decisions()`. Populations: cal 5000 good (seed 20260410, limits only), held-out eval 5000 good + 1000 F1 + 1000 F4 (seeds 20260420–22). Results at 0.5% target overkill: held-out overkill A 0.76% / B 0.68% (above target — 25-wafer/5-run correlation limits quantile precision, named as the guardband problem); F1 coverage A 67.0% → B 92.4%; F4 coverage A 42.1% → B 51.8% (normalization can't cancel per-branch R variation — F4 gain comes only from spread reduction); reference-invalid bin 0 hits; good-die spread 11.2% → 8.6%. A-vs-B figure saved (`sim/figures/ab_comparison_vertical_slice.png`); `sim/vertical_slice.ipynb` runs top-to-bottom clean; weeks 2–3 notebook + `verify_nominal()` regression-clean. Stopped before wafer maps/severities/other faults per scope. Committed, NOT pushed (rule 16) | Appendix A draft (2 evenings) + milestone email; then weeks 6–7 full build |
+| 2026-07-16 | **PLAN AMENDED (rule 15 — context change, not scope change).** Milestone email cancelled: contact with the Marvell engineer has lapsed. Weeks-4–5 milestone reworded (vertical slice remains the stall-rule payload); relationship-strategy paragraph replaced; plasmonics terminology protocol resolved ("plasmonic" in report, original wording preserved in `notes/`, no confirmation pending); Appendix A retained, reframed as the question any reviewer would ask ("why not put the test source on-chip?"). **Audience change: report/README now target a portfolio reader with no prior context — raises the framing bar for week 8 (motivation, vocabulary, and context must be self-contained).** | Weeks 6–7 full build, strict priority order |
