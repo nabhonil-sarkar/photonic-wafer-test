@@ -132,3 +132,26 @@ AND trend I_reference per wafer/run (SPC on a measurement the flow already
 takes) so common-mode excursions stay observable. Normalization trades
 process visibility for screening accuracy unless the reference is itself
 monitored. (`sim/wafer_maps.ipynb`)
+
+## F-13. Wafer-correlated metrics turn fixed two-sided limits into whole-wafer kill events
+
+The bias-shift metric's wafer-level V0 component (σ = 0.24 V) is a large
+fraction of its two-sided window (±0.85 V at 0.5% target), so a wafer
+whose V0 drew ~2σ dumps much of itself into the bias bin at once: observed
+per-wafer overkill up to **72% on single good wafers**, making aggregate
+overkill swing 3.1–5.2% between 15–20k-die good populations that share the
+same limits. Two-sided parametric tests on wafer-correlated metrics need
+wafer-aware limit-setting (or per-wafer referencing, the bias-test analog
+of Architecture B). Third appearance of the group-count lesson
+(F-3/F-8/F-9). (`sim/production_mix.ipynb`)
+
+## F-14. Under assumed production mixes: healthy process → fallout is mostly overkill; outgoing quality rides on mild escapes
+
+High-yield scenario (98% good, scenario assumption): ~71–73% of all failed
+dies are good — overkill reduction beats coverage improvement when the
+process is healthy. Outgoing defective fraction (0.8–13% across scenarios)
+is driven by mild-severity escapes, since mild coverage is weak for every
+fault and the assumed severity mix is half mild. Both statements are
+conditional on the assumed prevalences; per-fault coverage and overkill
+remain the interpretable results. Architecture B ships cleaner product at
+similar overkill in all three mixes. (`sim/production_mix.ipynb`)
