@@ -101,21 +101,23 @@ Monitor path:
 | Source | — | 0.00 dBm |
 | Input coupler | −3.00 | −3.00 dBm |
 | Splitter (90%) | −0.46 | −3.46 dBm |
-| MZM at peak (T_IL) | −4.00 | −7.46 dBm |
-| Test waveguide | −0.75 | −8.21 dBm |
+| MZM at formula peak T_IL·(1+m)/2 | −4.04 | −7.50 dBm |
+| Test waveguide | −0.75 | −8.25 dBm |
 
-P_monitor_PD ≈ −8.2 dBm ≈ **151 µW** → I_photo = 0.85 × 151 µW ≈ **128 µA**,
-vs. I_dark = 10 nA (photocurrent ≈ 4 orders above dark). Consistent with the
-hand-off estimate (−8.25 dBm / ~150 µW / ~127 µA, which used −0.5 dB for the
-90% split).
+P_monitor_PD ≈ −8.25 dBm ≈ **149.6 µW** → I_photo = 0.85 × 149.6 µW ≈
+**127.1 µA**, vs. I_dark = 10 nA (photocurrent ≈ 4 orders above dark).
+*(Corrected 2026-07-16 after the weeks-2–3 build: the §3 transfer function's
+maximum is T_IL·(1+m)/2 = 0.99·T_IL = −4.04 dB, not T_IL itself; budget is
+now formula-exact and matches the hand-off estimate of ~127 µA. Verified in
+code by `sim/bist_model.py::verify_nominal()`.)*
 
 Reference path: 0 dBm − 3.0 (coupler) − 10.0 (10% tap) − 0.2 (ref path)
 = −13.2 dBm ≈ 47.9 µW → **I_reference ≈ 41 µA** — three orders of magnitude
-above nA-scale dark current. Nominal M_norm ≈ 128/41 ≈ 3.1 (dimensionless).
+above nA-scale dark current. Nominal M_norm ≈ 127/41 ≈ 3.1 (dimensionless).
 
 MZM null on the monitor path: 20 dB below peak → ≈1.5 µW → ≈1.3 µA, still
 ~60× the additive noise σ (§7), so the 20 dB static ER is measurable within
-the model's dynamic range (instrument floor ≈ 128 µA / 20 nA ≈ 38 dB).
+the model's dynamic range (instrument floor ≈ 127 µA / 20 nA ≈ 38 dB).
 
 **Stated asymmetry relevant to F1:** nominal waveguide loss (−0.75 dB) is a
 small slice of the budget next to the −3 dB coupler, and good-die coupling

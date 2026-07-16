@@ -1,10 +1,12 @@
 """Nominal behavioral model for the wafer-level optical monitor-path test study.
 
 Implements the PLAN v4.1 measurement model with parameter values from
-``docs/assumptions.md`` (v1.0). Weeks 2-3 scope: NOMINAL DEVICE ONLY -- no
-fault injection and no process-variation sampling. Measurement noise (the
-I_noise term of the photocurrent equations) is the only stochastic term, and
-it is drawn only where an explicit numpy Generator or seed is supplied.
+``docs/assumptions.md`` (v1.0). Weeks 2-3 built the nominal device; the
+weeks 4-5 vertical slice adds hierarchical run/wafer/die variation sampling
+(assumptions.md sections 7-8), F1/F4 fault injection (section 6), and
+one-sided limit derivation at the declared target overkill (section 10).
+Every stochastic term is drawn only where an explicit numpy Generator or
+seed is supplied.
 
 Discipline enforced here (PLAN Working Rules 5 and 6):
 
@@ -16,16 +18,11 @@ Discipline enforced here (PLAN Working Rules 5 and 6):
   week-4 build adds hierarchical variation sampling inside
   ``generate_good_die_population``; its signature is fixed now.
 
-Known 0.04 dB wrinkle (logged in the PLAN Status Log): assumptions.md
-section 3 defines ``T_modulator(V) = T_IL * (1 + m*cos(pi*(V-V0)/Vpi)) / 2``
-and calls T_IL the peak transmission, but the formula's actual maximum is
-``T_IL*(1+m)/2 = 0.99*T_IL`` for m = 0.980. The formula is implemented
-exactly as documented, so the nominal link budget lands at -8.25 dBm /
-~127 uA at the monitor PD (matching the hand-off sanity figure) rather than
-the -8.21 dBm / ~128 uA quoted in assumptions.md section 5, which treated
-the MZM stage as exactly T_IL. Difference: 0.04 dB, immaterial to any
-statistical conclusion; raised for a one-line clarification of
-assumptions.md section 5 rather than silently redefining the formula.
+Resolved 0.04 dB wrinkle: the section-3 transfer function's maximum is
+``T_IL*(1+m)/2 = 0.99*T_IL`` (-4.04 dB), so the formula-exact budget is
+-8.25 dBm / ~127.1 uA at the monitor PD. assumptions.md section 5 was
+corrected accordingly on 2026-07-16 (user-approved); ``verify_nominal``
+asserts the formula-exact values.
 
 Units: optical power in WATTS, current in AMPERES, voltage in VOLTS
 throughout. Convert for display only.
@@ -33,7 +30,7 @@ throughout. Convert for display only.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields as dataclass_fields, replace
 import numpy as np
 import pandas as pd
 
@@ -45,7 +42,12 @@ __all__ = [
     "t_modulator", "peak_transmission",
     "p_monitor_pd", "p_reference_pd", "i_monitor", "i_reference",
     "m_norm", "sweep_metrics",
-    "generate_good_die_population", "nominal_link_budget", "verify_nominal",
+    "VariationModel", "VARIATION", "FAULT_SEVERITIES",
+    "ALPHA_NOMINAL_DB_PER_CM", "L_MONITOR_CM", "TARGET_OVERKILL",
+    "sample_population_parameters", "measure_population",
+    "simulate_population", "generate_good_die_population",
+    "derive_lower_limit", "architecture_decisions",
+    "nominal_link_budget", "verify_nominal",
 ]
 
 # --------------------------------------------------------------------------
@@ -233,49 +235,191 @@ def sweep_metrics(i_sweep, i_dark_meas, v=DEFAULT_BIAS_SWEEP):
 
 
 # --------------------------------------------------------------------------
-# Population generation (seed discipline fixed NOW -- Working Rule 5)
+# Hierarchical variation model (assumptions.md sections 7-8) and fault
+# injection (section 6). Weeks 4-5 vertical slice: F1 and F4 only.
 # --------------------------------------------------------------------------
 
-def generate_good_die_population(n_dies: int, seed: int,
-                                 params: DieParameters = NOMINAL,
-                                 v_sweep=None) -> pd.DataFrame:
-    """Simulate the wafer-sort measurement set for ``n_dies`` good dies.
+ALPHA_NOMINAL_DB_PER_CM = 1.5   # assumptions.md section 4 [Ref8,14]
+L_MONITOR_CM = 0.5              # section 1 (scenario)
 
-    ``seed`` is REQUIRED and positional: calibration and evaluation
-    populations must be generated with DIFFERENT seeds (Working Rule 5).
 
-    Weeks 2-3 scope: every die is the identical nominal device; the only
-    randomness is per-reading measurement noise. Week 4 adds hierarchical
-    run/wafer/die variation sampling inside this function -- the signature
-    does not change.
+@dataclass(frozen=True)
+class VariationModel:
+    """Good-die variation sigmas (assumptions.md section 7) and the
+    deterministic radial gradients (section 8). Tags mirror that document.
+    An all-zero instance reproduces the nominal device exactly."""
 
-    Measurement set per die (mirrors the virtual wafer-sort flow):
-    dark-current test on BOTH PDs (laser off) -> reference measurement
-    (+ validity check) -> monitor-power measurement at the nominal peak bias
-    -> bias sweep -> Architecture A and B metrics.
+    # run-level (shared by all dies in a test run)
+    laser_drift_db_sigma: float = 0.1        # instrument-spec assumption
+    gain_error_sigma: float = 0.005          # (s)
+    chuck_dt_sigma_k: float = 1.0            # (s)
+    dark_t_coeff_per_k: float = 0.039        # [Ref4]
+    # wafer-level (shared by all dies on a wafer)
+    coupling_wafer_db_sigma: float = 0.3     # [Ref7]-scaled
+    alpha_wafer_rel_sigma: float = 0.10      # [Ref8] allocation (s)
+    resp_wafer_rel_sigma: float = 0.015      # (s), [Ref8]-adjacent
+    v0_wafer_sigma_v: float = 0.24           # (s), 3% of Vpi
+    # deterministic radial gradients (section 8), value at wafer edge r=1
+    coupling_radial_edge_db: float = 0.3     # (s)
+    alpha_radial_edge_rel: float = 0.15      # (s)
+    # die-level (independent per die / touchdown)
+    coupling_touchdown_db_sigma: float = 0.25  # [Ref9]
+    resp_die_rel_sigma: float = 0.05         # (s)
+    alpha_die_rel_sigma: float = 0.15        # [Ref8] allocation (s)
+    dark_ln_sigma: float = 0.5               # (s)
+    v0_die_sigma_v: float = 0.16             # (s), 2% of Vpi
+    er_db_sigma: float = 1.0                 # (s)
+    split_asym_db_sigma: float = 0.1         # (s), NOT common-mode
+
+
+VARIATION = VariationModel()
+_NO_VARIATION = VariationModel(
+    **{f.name: 0.0 for f in dataclass_fields(VariationModel)})
+
+FAULT_SEVERITIES = {
+    # F1: added monitor-path loss in dB (assumptions.md section 6, scenario)
+    ("F1", "mild"): 0.5, ("F1", "moderate"): 1.5, ("F1", "severe"): 3.0,
+    # F4: monitor-PD responsivity scale factor (section 6, scenario)
+    ("F4", "mild"): 0.90, ("F4", "moderate"): 0.80, ("F4", "severe"): 0.50,
+    # F2/F3/F5 are added in the weeks 6-7 full build.
+}
+
+TARGET_OVERKILL = 0.005  # assumptions.md section 10, declared week-1 value
+
+
+def sample_population_parameters(n_dies: int, rng, *, fault=None,
+                                 severity="moderate",
+                                 variation: VariationModel | None = VARIATION,
+                                 nominal: DieParameters = NOMINAL,
+                                 dies_per_wafer: int = 200,
+                                 wafers_per_run: int = 5):
+    """Sample per-die physical parameters under the hierarchical model.
+
+    Returns ``(params, gain, meta)``: ``params`` is a DieParameters whose
+    fields are (n,) arrays, ``gain`` the per-die instrument gain factor
+    (run-level), ``meta`` the run/wafer indices and radial position.
+    Population layout (scenario convenience): dies fill wafers of
+    ``dies_per_wafer``; ``wafers_per_run`` consecutive wafers share one run.
+    ``variation=None`` reproduces the nominal device (measurement noise
+    remains the only stochastic term downstream).
     """
-    if seed is None:
-        raise ValueError("explicit seed required (PLAN Working Rule 5)")
-    rng = np.random.default_rng(seed)
+    if fault is not None and (fault, severity) not in FAULT_SEVERITIES:
+        raise ValueError(
+            f"unknown fault/severity {fault!r}/{severity!r} "
+            "(vertical slice models F1 and F4 only)")
+    v = variation if variation is not None else _NO_VARIATION
     n = int(n_dies)
-    v = DEFAULT_BIAS_SWEEP if v_sweep is None else np.asarray(v_sweep, float)
-    sig = params.i_noise_sigma
 
-    # Dark-current test, both PDs (laser off).
-    i_dark_mon_meas = params.i_dark_monitor + rng.normal(0.0, sig, n)
-    i_dark_ref_meas = params.i_dark_reference + rng.normal(0.0, sig, n)
+    wafer = np.arange(n) // int(dies_per_wafer)
+    n_wafers = int(wafer[-1]) + 1
+    run_of_wafer = np.arange(n_wafers) // int(wafers_per_run)
+    n_runs = int(run_of_wafer[-1]) + 1
+    run = run_of_wafer[wafer]
+    r = np.sqrt(rng.uniform(0.0, 1.0, n))   # uniform over the wafer disk
 
-    # Reference measurement.
-    i_ref_meas = i_reference(params) + rng.normal(0.0, sig, n)
+    # Run-level draws (indexed onto dies).
+    laser_db = rng.normal(0.0, v.laser_drift_db_sigma, n_runs)[run]
+    gain = 1.0 + rng.normal(0.0, v.gain_error_sigma, n_runs)[run]
+    dt_k = rng.normal(0.0, v.chuck_dt_sigma_k, n_runs)[run]
 
-    # Monitor-power measurement at the nominal peak bias (Architecture A).
-    i_mon_meas = i_monitor(params, params.v0) + rng.normal(0.0, sig, n)
+    # Wafer-level draws.
+    cpl_w = rng.normal(0.0, v.coupling_wafer_db_sigma, n_wafers)[wafer]
+    alpha_w = rng.normal(0.0, v.alpha_wafer_rel_sigma, n_wafers)[wafer]
+    resp_w = rng.normal(0.0, v.resp_wafer_rel_sigma, n_wafers)[wafer]
+    v0_w = rng.normal(0.0, v.v0_wafer_sigma_v, n_wafers)[wafer]
 
-    # Bias sweep (per die, per point).
-    i_sweep_meas = i_monitor(params, v)[None, :] + rng.normal(0.0, sig, (n, len(v)))
-    er_db, v_peak = sweep_metrics(i_sweep_meas, i_dark_mon_meas, v)
+    # Die-level draws + deterministic radial terms (section 8).
+    coupler_loss_db = (-float(linear_to_db(nominal.t_coupler))
+                       + cpl_w + v.coupling_radial_edge_db * r**2
+                       + rng.normal(0.0, v.coupling_touchdown_db_sigma, n))
+    alpha = ALPHA_NOMINAL_DB_PER_CM * (
+        1.0 + alpha_w + v.alpha_radial_edge_rel * r**2
+        + rng.normal(0.0, v.alpha_die_rel_sigma, n))
+    alpha = np.clip(alpha, 0.05, None)      # loss stays strictly positive
+    wg_loss_db = alpha * L_MONITOR_CM
+    r_mon = nominal.r_monitor * (
+        1.0 + resp_w + rng.normal(0.0, v.resp_die_rel_sigma, n))
+    r_ref = nominal.r_reference * (
+        1.0 + resp_w + rng.normal(0.0, v.resp_die_rel_sigma, n))
+    dark_scale_t = np.exp(v.dark_t_coeff_per_k * dt_k)
+    dark_mon = (nominal.i_dark_monitor
+                * np.exp(rng.normal(0.0, v.dark_ln_sigma, n)) * dark_scale_t)
+    dark_ref = (nominal.i_dark_reference
+                * np.exp(rng.normal(0.0, v.dark_ln_sigma, n)) * dark_scale_t)
+    v0 = nominal.v0 + v0_w + rng.normal(0.0, v.v0_die_sigma_v, n)
+    er_nominal_db = float(static_er_db_from_m(nominal.m))
+    m = m_from_static_er_db(rng.normal(er_nominal_db, v.er_db_sigma, n))
+    split_mon_db = (float(linear_to_db(nominal.t_split_monitor))
+                    + rng.normal(0.0, v.split_asym_db_sigma, n))
+    split_ref_db = (float(linear_to_db(nominal.t_split_reference))
+                    + rng.normal(0.0, v.split_asym_db_sigma, n))
+    p_source = nominal.p_source_w * db_to_linear(laser_db)
 
-    # Architecture B metric with validity check.
+    # Fault injection (assumptions.md section 6; scenario severities).
+    if fault == "F1":
+        wg_loss_db = wg_loss_db + FAULT_SEVERITIES[(fault, severity)]
+    elif fault == "F4":
+        r_mon = r_mon * FAULT_SEVERITIES[(fault, severity)]
+
+    params = DieParameters(
+        p_source_w=p_source,
+        t_coupler=db_to_linear(-coupler_loss_db),
+        t_split_monitor=db_to_linear(split_mon_db),
+        t_split_reference=db_to_linear(split_ref_db),
+        t_waveguide=db_to_linear(-wg_loss_db),
+        t_reference_path=np.full(n, nominal.t_reference_path),
+        t_il=np.full(n, nominal.t_il),
+        m=m, v0=v0, v_pi=np.full(n, nominal.v_pi),
+        r_monitor=r_mon, r_reference=r_ref,
+        i_dark_monitor=dark_mon, i_dark_reference=dark_ref,
+        i_noise_sigma=nominal.i_noise_sigma,
+    )
+    meta = pd.DataFrame({"run": run, "wafer": wafer, "r_radial": r})
+    return params, gain, meta
+
+
+def _expand(p: DieParameters) -> DieParameters:
+    """Reshape (n,) array fields to (n, 1) for broadcasting against a
+    bias-sweep axis."""
+    kw = {}
+    for f in dataclass_fields(DieParameters):
+        val = getattr(p, f.name)
+        arr = np.asarray(val)
+        kw[f.name] = arr.reshape(-1, 1) if arr.ndim == 1 else val
+    return DieParameters(**kw)
+
+
+def measure_population(params: DieParameters, gain, rng, *, v_test=None,
+                       v_sweep=DEFAULT_BIAS_SWEEP,
+                       nominal: DieParameters = NOMINAL) -> pd.DataFrame:
+    """Simulate the wafer-sort measurement set for a sampled population.
+
+    Mirrors the virtual wafer-sort flow: dark-current test on BOTH PDs
+    (laser off) -> reference measurement (+ validity check) -> monitor-power
+    measurement at the NOMINAL test bias (the test program does not know the
+    die's true V0) -> bias sweep -> Architecture A and B metrics.
+    Instrument gain error multiplies every current reading; additive noise
+    is drawn per reading from ``rng``.
+    """
+    n = np.asarray(params.r_monitor).shape[0]
+    sig = float(np.max(np.asarray(params.i_noise_sigma)))
+    v_test = float(nominal.v0) if v_test is None else float(v_test)
+    gain = np.asarray(gain, dtype=float)
+
+    def read(ideal):
+        return gain * np.asarray(ideal, dtype=float) + rng.normal(0.0, sig, n)
+
+    i_dark_mon_meas = read(params.i_dark_monitor)
+    i_dark_ref_meas = read(params.i_dark_reference)
+    i_ref_meas = read(i_reference(params))
+    i_mon_meas = read(i_monitor(params, v_test))
+
+    v_sw = np.asarray(v_sweep, dtype=float)
+    pe = _expand(params)
+    i_sweep_meas = (gain[:, None] * i_monitor(pe, v_sw[None, :])
+                    + rng.normal(0.0, sig, (n, len(v_sw))))
+    er_db, v_peak = sweep_metrics(i_sweep_meas, i_dark_mon_meas, v_sw)
+
     mn, valid = m_norm(i_mon_meas, i_dark_mon_meas, i_ref_meas, i_dark_ref_meas)
 
     return pd.DataFrame({
@@ -289,6 +433,80 @@ def generate_good_die_population(n_dies: int, seed: int,
         "reference_valid": valid,
         "bin": np.where(valid, "", BIN_REFERENCE_INVALID),
     })
+
+
+def simulate_population(n_dies: int, seed: int, *, fault=None,
+                        severity="moderate",
+                        variation: VariationModel | None = VARIATION,
+                        nominal: DieParameters = NOMINAL,
+                        dies_per_wafer: int = 200, wafers_per_run: int = 5,
+                        v_sweep=None) -> pd.DataFrame:
+    """Generate one simulated population (good dies, or one fault class).
+
+    ``seed`` is REQUIRED (Working Rule 5): calibration, evaluation, and
+    fault populations must all be generated with DISTINCT seeds; evaluation
+    populations are never used for limit-setting.
+    """
+    if seed is None:
+        raise ValueError("explicit seed required (PLAN Working Rule 5)")
+    rng = np.random.default_rng(seed)
+    params, gain, meta = sample_population_parameters(
+        n_dies, rng, fault=fault, severity=severity, variation=variation,
+        nominal=nominal, dies_per_wafer=dies_per_wafer,
+        wafers_per_run=wafers_per_run)
+    meas = measure_population(
+        params, gain, rng, nominal=nominal,
+        v_sweep=DEFAULT_BIAS_SWEEP if v_sweep is None else v_sweep)
+    out = pd.concat([meta, meas], axis=1)
+    out.insert(0, "population",
+               "good" if fault is None else f"{fault}-{severity}")
+    return out
+
+
+def generate_good_die_population(n_dies: int, seed: int,
+                                 params: DieParameters = NOMINAL,
+                                 v_sweep=None) -> pd.DataFrame:
+    """Nominal-population stub kept from weeks 2-3 (used by the demo
+    notebook): identical nominal dies, measurement noise only. The
+    hierarchical machinery lives in ``simulate_population``."""
+    return simulate_population(n_dies, seed, fault=None, variation=None,
+                               nominal=params, v_sweep=v_sweep)
+
+
+# --------------------------------------------------------------------------
+# Limit derivation and architecture decisions (assumptions.md section 10)
+# --------------------------------------------------------------------------
+
+def derive_lower_limit(good_calibration_metric,
+                       target_overkill: float = TARGET_OVERKILL) -> float:
+    """One-sided lower test limit at the target overkill rate.
+
+    Working Rules 5/8 and the PLAN threshold discipline: pass ONLY good-die
+    CALIBRATION data here -- never evaluation populations (held out for
+    reported results) and never fault populations (limits are not tuned on
+    assumed defect severities). Empirical quantile, no distribution fit.
+    """
+    x = np.asarray(good_calibration_metric, dtype=float)
+    x = x[np.isfinite(x)]
+    if x.size < 200:
+        raise ValueError("too few calibration dies for a stable quantile")
+    return float(np.quantile(x, target_overkill))
+
+
+def architecture_decisions(df: pd.DataFrame, limit_a: float, limit_b: float):
+    """Pass/fail per architecture for a measured population.
+
+    Architecture A fails a die when ``i_monitor_A`` is below its limit.
+    Architecture B fails a die when it is reference-invalid (a die that
+    cannot be normalized is never passed) or ``m_norm`` is below its limit.
+    Returns ``(fail_a, fail_b)`` boolean arrays.
+    """
+    fail_a = df["i_monitor_A"].to_numpy() < limit_a
+    mn = df["m_norm"].to_numpy()
+    valid = df["reference_valid"].to_numpy().astype(bool)
+    below_b = np.where(np.isfinite(mn), mn < limit_b, False)
+    fail_b = (~valid) | below_b
+    return fail_a, fail_b
 
 
 # --------------------------------------------------------------------------
