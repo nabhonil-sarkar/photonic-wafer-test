@@ -1,0 +1,16 @@
+fault,severity,coverage_A_%,coverage_B_%,dominant_bin
+F1,mild,21.6,16.0,optical path / detector degradation
+F1,moderate,79.80000000000001,95.0,optical path / detector degradation
+F1,severe,100.0,100.0,optical path / detector degradation
+F2,mild,99.2,99.2,modulator extinction
+F2,moderate,100.0,100.0,modulator extinction
+F2,severe,100.0,100.0,optical path / detector degradation
+F3,mild,7.199999999999999,7.199999999999999,modulator bias point
+F3,moderate,42.0,42.0,modulator bias point
+F3,severe,100.0,100.0,modulator bias point
+F4,mild,2.0,10.0,optical path / detector degradation
+F4,moderate,45.0,53.0,optical path / detector degradation
+F4,severe,100.0,100.0,optical path / detector degradation
+F5,mild,28.4,28.799999999999997,dark current
+F5,moderate,98.8,98.8,dark current
+F5,severe,100.0,100.0,dark current

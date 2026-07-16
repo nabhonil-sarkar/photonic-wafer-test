@@ -52,4 +52,36 @@ its upper tail is set by the instrument, not the device. F5-mild (×5 →
 dark test regardless of limit placement. F5-moderate (200 nA) and severe
 (1 µA) clear it. To be quantified in the item-2 coverage matrix; a real
 program would average multiple dark readings to buy back SNR (test-time
-trade).
+trade). CONFIRMED in the item-2 matrix: F5 coverage 28% mild / 99% moderate
+/ 100% severe (dark limit ≈ 66 nA is noise-set, ~6.6× the median device
+dark current). (`sim/full_coverage.ipynb`)
+
+## F-6. Program-level overkill stacks across tests
+
+With every metric's limit at 0.5% per-metric target, the full program
+(dark both PDs + power + ER + bias, plus B's validity check) rejects
+**3.32% (A) / 3.64% (B)** of held-out good dies — the sum of five
+near-disjoint tails, each also inflated by the finite-calibration effect
+(F-3): per-test achieved overkill ran 0.5–1.1% against the 0.5% target.
+A real program budgets a total overkill target and allocates it across
+tests; the item-3 guardband analysis sweeps this. (`sim/full_coverage.ipynb`)
+
+## F-7. Bin attribution follows flow order, not root cause
+
+F2-severe (static ER degraded to 6 dB, m = 0.60) reduces MZM peak
+transmission by ~1 dB, so those dies fail the monitor-power test *first*
+and bin as "optical path / detector degradation" — the ER test never gets
+attribution even though it would catch them (ER coverage is 100% in
+isolation). Any yield-learning Pareto built from production bins inherits
+the test program's flow order. Detection is unaffected; diagnosis labels
+are. (`sim/full_coverage.ipynb`)
+
+## F-8. Coverage estimates are group-count-limited, like limits
+
+Each 500-die fault population spans only ~3 wafers / 1 run, so wafer- and
+run-level variation shifts entire populations and per-fault coverage
+numbers carry a few percent of "wafer luck" (visible as the F1-mild A-vs-B
+crossover: A 21.6% vs B 16.0%, against the moderate-severity ordering).
+The same hierarchical-correlation lesson as F-3, now on the fault side:
+report coverage with group-aware uncertainty, or simulate more wafers.
+(`sim/full_coverage.ipynb`)

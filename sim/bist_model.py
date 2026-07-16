@@ -48,6 +48,8 @@ __all__ = [
     "sample_population_parameters", "measure_population",
     "simulate_population", "generate_good_die_population",
     "derive_lower_limit", "architecture_decisions",
+    "derive_limits", "apply_test_program",
+    "BIN_PASS", "BIN_DARK", "BIN_OPTICAL", "BIN_ER", "BIN_BIAS",
     "nominal_link_budget", "verify_nominal",
 ]
 
@@ -557,6 +559,70 @@ def derive_two_sided_limits(good_calibration_metric,
         raise ValueError("too few calibration dies for a stable quantile")
     return (float(np.quantile(x, target_overkill / 2.0)),
             float(np.quantile(x, 1.0 - target_overkill / 2.0)))
+
+
+BIN_PASS = "pass"
+BIN_DARK = "dark current"
+BIN_OPTICAL = "optical path / detector degradation"   # F1/F4 composite
+BIN_ER = "modulator extinction"
+BIN_BIAS = "modulator bias point"
+
+
+def derive_limits(cal_good: pd.DataFrame,
+                  target_overkill: float = TARGET_OVERKILL) -> dict:
+    """Every test limit in the program, from the good-die CALIBRATION
+    population only, each metric at the SAME declared per-metric target
+    overkill. Program-level (any-test) overkill stacks across tests and is
+    REPORTED, never hidden."""
+    return {
+        "target_overkill": float(target_overkill),
+        "i_dark_monitor_max": derive_upper_limit(cal_good["i_dark_monitor_A"], target_overkill),
+        "i_dark_reference_max": derive_upper_limit(cal_good["i_dark_reference_A"], target_overkill),
+        "i_monitor_min": derive_lower_limit(cal_good["i_monitor_A"], target_overkill),
+        "m_norm_min": derive_lower_limit(cal_good["m_norm"], target_overkill),
+        "er_min_db": derive_lower_limit(cal_good["er_static_db"], target_overkill),
+        "bias_shift_lims_V": derive_two_sided_limits(cal_good["bias_shift_V"], target_overkill),
+    }
+
+
+def apply_test_program(df: pd.DataFrame, limits: dict,
+                       architecture: str = "A") -> pd.DataFrame:
+    """Run the full virtual wafer-sort flow on a measured population.
+
+    Flow order (PLAN): dark-current test (BOTH PDs) -> [Arch B only:
+    reference validity check] -> monitor-power test (architecture metric)
+    -> ER test -> bias-point test. The assigned bin is the FIRST failing
+    test in flow order; F1 and F4 land in the same composite
+    ``BIN_OPTICAL`` by construction (no diagnosis).
+    Returns per-test fail flags, overall ``fail``, and ``bin``.
+    """
+    if architecture not in ("A", "B"):
+        raise ValueError("architecture must be 'A' or 'B'")
+    fail_dark = ((df["i_dark_monitor_A"].to_numpy() > limits["i_dark_monitor_max"])
+                 | (df["i_dark_reference_A"].to_numpy() > limits["i_dark_reference_max"]))
+    valid = df["reference_valid"].to_numpy().astype(bool)
+    if architecture == "B":
+        fail_ref = ~valid
+        mn = df["m_norm"].to_numpy()
+        fail_power = np.where(np.isfinite(mn), mn < limits["m_norm_min"], False)
+    else:
+        fail_ref = np.zeros(len(df), dtype=bool)
+        fail_power = df["i_monitor_A"].to_numpy() < limits["i_monitor_min"]
+    fail_er = df["er_static_db"].to_numpy() < limits["er_min_db"]
+    lo, hi = limits["bias_shift_lims_V"]
+    bshift = df["bias_shift_V"].to_numpy()
+    fail_bias = (bshift < lo) | (bshift > hi)
+
+    bins = np.select(
+        [fail_dark, fail_ref, fail_power, fail_er, fail_bias],
+        [BIN_DARK, BIN_REFERENCE_INVALID, BIN_OPTICAL, BIN_ER, BIN_BIAS],
+        default=BIN_PASS)
+    return pd.DataFrame({
+        "fail_dark": fail_dark, "fail_ref_invalid": fail_ref,
+        "fail_power": fail_power, "fail_er": fail_er, "fail_bias": fail_bias,
+        "fail": fail_dark | fail_ref | fail_power | fail_er | fail_bias,
+        "bin": bins,
+    }, index=df.index)
 
 
 def architecture_decisions(df: pd.DataFrame, limit_a: float, limit_b: float):
