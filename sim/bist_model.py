@@ -41,7 +41,8 @@ __all__ = [
     "I_REFERENCE_MIN", "BIN_REFERENCE_INVALID",
     "t_modulator", "peak_transmission",
     "p_monitor_pd", "p_reference_pd", "i_monitor", "i_reference",
-    "m_norm", "sweep_metrics",
+    "m_norm", "sweep_metrics", "bias_point_estimate",
+    "derive_upper_limit", "derive_two_sided_limits",
     "VariationModel", "VARIATION", "FAULT_SEVERITIES",
     "ALPHA_NOMINAL_DB_PER_CM", "L_MONITOR_CM", "TARGET_OVERKILL",
     "sample_population_parameters", "measure_population",
@@ -234,6 +235,26 @@ def sweep_metrics(i_sweep, i_dark_meas, v=DEFAULT_BIAS_SWEEP):
     return er_db, v_peak
 
 
+def bias_point_estimate(i_sweep, v=DEFAULT_BIAS_SWEEP, v_pi=None):
+    """Estimate the peak-transmission bias V0 (V) from a sweep spanning one
+    full 2*Vpi period, by projecting the measured curve onto the fundamental
+    cos/sin components. Additive offsets (dark current) sit in the DC term
+    and drop out; amplitude scaling (gain, loss) cancels in the phase, so
+    the estimate is far finer than the sweep grid. Returns V0 in
+    (-Vpi, Vpi]. Vectorized over leading axes of ``i_sweep``.
+    """
+    v = np.asarray(v, dtype=float)
+    i = np.asarray(i_sweep, dtype=float)
+    v_pi = float(NOMINAL.v_pi) if v_pi is None else float(v_pi)
+    span = (v[-1] - v[0]) % (2.0 * v_pi)
+    if np.isclose(span, 0.0) or np.isclose(span, 2.0 * v_pi):
+        v, i = v[:-1], i[..., :-1]      # drop the duplicated endpoint
+    theta = np.pi * v / v_pi
+    c = (i * np.cos(theta)).sum(axis=-1)
+    s = (i * np.sin(theta)).sum(axis=-1)
+    return (v_pi / np.pi) * np.arctan2(s, c)
+
+
 # --------------------------------------------------------------------------
 # Hierarchical variation model (assumptions.md sections 7-8) and fault
 # injection (section 6). Weeks 4-5 vertical slice: F1 and F4 only.
@@ -276,12 +297,17 @@ VARIATION = VariationModel()
 _NO_VARIATION = VariationModel(
     **{f.name: 0.0 for f in dataclass_fields(VariationModel)})
 
+# All five fault models (assumptions.md section 6). Every severity value is
+# a SCENARIO ASSUMPTION, not measured defect data. Interpretation per fault:
+# F1 added monitor-path loss (dB); F2 target static ER (dB, replaces the
+# good-die ER center); F3 |V0 displacement| (V, random sign per die);
+# F4 monitor-PD responsivity scale; F5 monitor-PD dark-current scale.
 FAULT_SEVERITIES = {
-    # F1: added monitor-path loss in dB (assumptions.md section 6, scenario)
-    ("F1", "mild"): 0.5, ("F1", "moderate"): 1.5, ("F1", "severe"): 3.0,
-    # F4: monitor-PD responsivity scale factor (section 6, scenario)
-    ("F4", "mild"): 0.90, ("F4", "moderate"): 0.80, ("F4", "severe"): 0.50,
-    # F2/F3/F5 are added in the weeks 6-7 full build.
+    "F1": {"mild": 0.5, "moderate": 1.5, "severe": 3.0},
+    "F2": {"mild": 15.0, "moderate": 10.0, "severe": 6.0},
+    "F3": {"mild": 0.4, "moderate": 0.8, "severe": 2.0},
+    "F4": {"mild": 0.90, "moderate": 0.80, "severe": 0.50},
+    "F5": {"mild": 5.0, "moderate": 20.0, "severe": 100.0},
 }
 
 TARGET_OVERKILL = 0.005  # assumptions.md section 10, declared week-1 value
@@ -303,10 +329,9 @@ def sample_population_parameters(n_dies: int, rng, *, fault=None,
     ``variation=None`` reproduces the nominal device (measurement noise
     remains the only stochastic term downstream).
     """
-    if fault is not None and (fault, severity) not in FAULT_SEVERITIES:
-        raise ValueError(
-            f"unknown fault/severity {fault!r}/{severity!r} "
-            "(vertical slice models F1 and F4 only)")
+    if fault is not None and (fault not in FAULT_SEVERITIES
+                              or severity not in FAULT_SEVERITIES[fault]):
+        raise ValueError(f"unknown fault/severity {fault!r}/{severity!r}")
     v = variation if variation is not None else _NO_VARIATION
     n = int(n_dies)
 
@@ -347,8 +372,12 @@ def sample_population_parameters(n_dies: int, rng, *, fault=None,
     dark_ref = (nominal.i_dark_reference
                 * np.exp(rng.normal(0.0, v.dark_ln_sigma, n)) * dark_scale_t)
     v0 = nominal.v0 + v0_w + rng.normal(0.0, v.v0_die_sigma_v, n)
-    er_nominal_db = float(static_er_db_from_m(nominal.m))
-    m = m_from_static_er_db(rng.normal(er_nominal_db, v.er_db_sigma, n))
+    # F2 replaces the good-die static-ER center with the fault target;
+    # good-die die-level ER spread still applies around it.
+    er_center_db = float(static_er_db_from_m(nominal.m))
+    if fault == "F2":
+        er_center_db = FAULT_SEVERITIES["F2"][severity]
+    m = m_from_static_er_db(rng.normal(er_center_db, v.er_db_sigma, n))
     split_mon_db = (float(linear_to_db(nominal.t_split_monitor))
                     + rng.normal(0.0, v.split_asym_db_sigma, n))
     split_ref_db = (float(linear_to_db(nominal.t_split_reference))
@@ -356,10 +385,15 @@ def sample_population_parameters(n_dies: int, rng, *, fault=None,
     p_source = nominal.p_source_w * db_to_linear(laser_db)
 
     # Fault injection (assumptions.md section 6; scenario severities).
+    # F2 is applied above at the ER draw.
     if fault == "F1":
-        wg_loss_db = wg_loss_db + FAULT_SEVERITIES[(fault, severity)]
+        wg_loss_db = wg_loss_db + FAULT_SEVERITIES["F1"][severity]
+    elif fault == "F3":
+        v0 = v0 + rng.choice([-1.0, 1.0], n) * FAULT_SEVERITIES["F3"][severity]
     elif fault == "F4":
-        r_mon = r_mon * FAULT_SEVERITIES[(fault, severity)]
+        r_mon = r_mon * FAULT_SEVERITIES["F4"][severity]
+    elif fault == "F5":
+        dark_mon = dark_mon * FAULT_SEVERITIES["F5"][severity]
 
     params = DieParameters(
         p_source_w=p_source,
@@ -390,7 +424,7 @@ def _expand(p: DieParameters) -> DieParameters:
 
 
 def measure_population(params: DieParameters, gain, rng, *, v_test=None,
-                       v_sweep=DEFAULT_BIAS_SWEEP,
+                       v_sweep=DEFAULT_BIAS_SWEEP, include_sweep: bool = True,
                        nominal: DieParameters = NOMINAL) -> pd.DataFrame:
     """Simulate the wafer-sort measurement set for a sampled population.
 
@@ -414,11 +448,19 @@ def measure_population(params: DieParameters, gain, rng, *, v_test=None,
     i_ref_meas = read(i_reference(params))
     i_mon_meas = read(i_monitor(params, v_test))
 
-    v_sw = np.asarray(v_sweep, dtype=float)
-    pe = _expand(params)
-    i_sweep_meas = (gain[:, None] * i_monitor(pe, v_sw[None, :])
-                    + rng.normal(0.0, sig, (n, len(v_sw))))
-    er_db, v_peak = sweep_metrics(i_sweep_meas, i_dark_mon_meas, v_sw)
+    if include_sweep:
+        v_sw = np.asarray(v_sweep, dtype=float)
+        pe = _expand(params)
+        i_sweep_meas = (gain[:, None] * i_monitor(pe, v_sw[None, :])
+                        + rng.normal(0.0, sig, (n, len(v_sw))))
+        er_db, v_peak = sweep_metrics(i_sweep_meas, i_dark_mon_meas, v_sw)
+        v_pi = float(np.max(np.asarray(params.v_pi)))
+        bias_shift = (bias_point_estimate(i_sweep_meas, v_sw, v_pi=v_pi)
+                      - float(nominal.v0))
+    else:
+        er_db = np.full(n, np.nan)
+        v_peak = np.full(n, np.nan)
+        bias_shift = np.full(n, np.nan)
 
     mn, valid = m_norm(i_mon_meas, i_dark_mon_meas, i_ref_meas, i_dark_ref_meas)
 
@@ -429,6 +471,7 @@ def measure_population(params: DieParameters, gain, rng, *, v_test=None,
         "i_monitor_A": i_mon_meas,          # Architecture A metric
         "er_static_db": er_db,
         "v_peak_V": v_peak,
+        "bias_shift_V": bias_shift,          # vs the NOMINAL V0 (test program view)
         "m_norm": mn,                        # Architecture B metric
         "reference_valid": valid,
         "bin": np.where(valid, "", BIN_REFERENCE_INVALID),
@@ -440,7 +483,7 @@ def simulate_population(n_dies: int, seed: int, *, fault=None,
                         variation: VariationModel | None = VARIATION,
                         nominal: DieParameters = NOMINAL,
                         dies_per_wafer: int = 200, wafers_per_run: int = 5,
-                        v_sweep=None) -> pd.DataFrame:
+                        v_sweep=None, include_sweep: bool = True) -> pd.DataFrame:
     """Generate one simulated population (good dies, or one fault class).
 
     ``seed`` is REQUIRED (Working Rule 5): calibration, evaluation, and
@@ -455,7 +498,7 @@ def simulate_population(n_dies: int, seed: int, *, fault=None,
         nominal=nominal, dies_per_wafer=dies_per_wafer,
         wafers_per_run=wafers_per_run)
     meas = measure_population(
-        params, gain, rng, nominal=nominal,
+        params, gain, rng, nominal=nominal, include_sweep=include_sweep,
         v_sweep=DEFAULT_BIAS_SWEEP if v_sweep is None else v_sweep)
     out = pd.concat([meta, meas], axis=1)
     out.insert(0, "population",
@@ -491,6 +534,29 @@ def derive_lower_limit(good_calibration_metric,
     if x.size < 200:
         raise ValueError("too few calibration dies for a stable quantile")
     return float(np.quantile(x, target_overkill))
+
+
+def derive_upper_limit(good_calibration_metric,
+                       target_overkill: float = TARGET_OVERKILL) -> float:
+    """One-sided UPPER test limit (e.g. dark current). Same discipline as
+    ``derive_lower_limit``: good-die CALIBRATION data only."""
+    x = np.asarray(good_calibration_metric, dtype=float)
+    x = x[np.isfinite(x)]
+    if x.size < 200:
+        raise ValueError("too few calibration dies for a stable quantile")
+    return float(np.quantile(x, 1.0 - target_overkill))
+
+
+def derive_two_sided_limits(good_calibration_metric,
+                            target_overkill: float = TARGET_OVERKILL):
+    """Two-sided limits (e.g. bias-point shift), target overkill split
+    equally between the tails. Good-die CALIBRATION data only."""
+    x = np.asarray(good_calibration_metric, dtype=float)
+    x = x[np.isfinite(x)]
+    if x.size < 200:
+        raise ValueError("too few calibration dies for a stable quantile")
+    return (float(np.quantile(x, target_overkill / 2.0)),
+            float(np.quantile(x, 1.0 - target_overkill / 2.0)))
 
 
 def architecture_decisions(df: pd.DataFrame, limit_a: float, limit_b: float):
