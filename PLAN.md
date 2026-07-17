@@ -305,10 +305,10 @@ framing sentence carries over verbatim.
       variation distributions with justification; spatial-model parameters;
       `I_reference_min` definition relative to reference-path noise; target
       overkill rate for threshold derivation (e.g., 0.5%).
-- [ ] **Weeks 2–3 — Nominal model.** Dimensionally correct behavioral model
+- [x] **Weeks 2–3 — Nominal model.** Dimensionally correct behavioral model
       (all four equations), both architectures, sane end-to-end numbers (dB
       link budget sanity check), normalization validity logic.
-- [ ] **Weeks 4–5 — VERTICAL SLICE = minimum viable complete study.**
+- [x] **Weeks 4–5 — VERTICAL SLICE = minimum viable complete study.**
       One severity per fault, F1 and F4 only:
       nominal model → Architectures A and B → calibration population →
       held-out evaluation population → per-architecture thresholds at equal
@@ -324,7 +324,7 @@ framing sentence carries over verbatim.
       setting, one comparison figure. Carry the F1/F4 non-identifiability
       argument analytically; simulate F4 in the full build. (The A/B
       comparison is the experiment — it is never the thing trimmed.)
-- [ ] **Weeks 6–7 — Full build, in strict priority order:**
+- [x] **Weeks 6–7 — Full build, in strict priority order:**
       1. Remaining fault models (F2, F3, F5; then severity levels)
       2. Held-out coverage results (full fault-coverage matrix, ROC)
       3. Guardband and sensitivity analysis (multiple settings,
@@ -333,8 +333,8 @@ framing sentence carries over verbatim.
       5. Production-mix scenarios
       Do NOT let wafer-map polish or production-mix scenarios delay items
       1–3. If time runs short, cut from the bottom of this list.
-- [ ] **Week 8 — Report + polish.** Report, clean repo, README. Demo video
-      only if time permits.
+- [x] **Week 8 — Report + polish.** Report, clean repo, README. Demo video
+      only if time permits. *(Video skipped — optional per plan.)*
 
 **Stall rule:** if the degree project flares up, stop after the vertical
 slice. It answers the central question end-to-end; ship it before going
@@ -437,3 +437,4 @@ Appendix A; "loopback" → "monitor path"; correlation section retitled
 | 2026-07-16 | **Weeks 6–7 item 3: guardband + sensitivity.** `sim/guardband_sensitivity.ipynb` (clean, seeds 20260601–04, 20260699–). (1) Escape-vs-overkill sweep 0.1–5% target: **B dominates A for BOTH faults at equal achieved overkill** (at ~0.5%: F1 escape 46→7%, F4 76→39%) — the slice's modest F4 gain was a point-comparison artifact (F-10); deep-tail targets (0.1/0.2%) are quantile-noise-limited, not realized. (2) Calibration-size study, 30 replicate calibrations × {5,10,25,50} wafers vs fixed 20k held-out pop: A's 10–90% achieved-overkill band 0.06–1.61% @5 wafers → 0.27–0.80% @50 (group count rules, not die count); **B's band far tighter at every size (0.30–0.95% @5) — normalization stabilizes limit-setting itself** (F-9). Figures: `escape_vs_overkill.png`, `calibration_size_sensitivity.png`. findings.md now 10 entries | Item 4: wafer maps |
 | 2026-07-16 | **Weeks 6–7 item 4: wafer maps.** Module: `wafer_die_positions()` grid (192 sites) + `positions=` plumbing (random-position path draw-sequence identical — regression verified). `sim/wafer_maps.ipynb` (clean, seeds 20260801–04): good-wafer bin maps A/B; edge-overkill over 50 good wafers — **A 3.1%→4.9% center→edge, B flat ~3.2–3.5%** (B cancels radial coupling, radial α survives — F-11); −1 dB coupling-excursion wafer — **A fails 77% (all overkill, excursion visible), B passes 97% (correct, excursion hidden), median I_reference −1.5 dB carries the signal → recommend per-wafer reference SPC** (F-12). Figures: `wafer_maps_good.png`, `edge_overkill.png`, `wafer_maps_excursion.png`. findings.md now 12 entries | Item 5: production-mix scenarios |
 | 2026-07-16 | **Weeks 6–7 item 5: production-mix scenarios — FULL BUILD COMPLETE (items 1–5).** `sim/production_mix.ipynb` (clean, seeds 20260899–). Three assumed mixes (98/90/75% good, faults equal across F1–F5, severity 50/35/15): apparent yield A 95.8/89.2/83.3% vs B 95.7/88.8/81.8%; outgoing defective A 0.9/4.4/13.2% vs B 0.8/4.0/11.9% (prevalence-conditional, stated); high-yield fallout is ~72% overkill (F-14). Overkill column varies 3.1–5.2% across good pops — diagnosed: wafer-level V0 vs the two-sided bias window creates whole-wafer kill events, per-wafer overkill up to 72% (F-13). Figure `production_mix_bins.png`. findings.md now 14 entries | Week 8: report + Appendix A + README revision (portfolio audience) |
+| 2026-07-17 | **WEEK 8 — PROJECT CLOSE-OUT.** (1) `report/report.md` (~13 pages, portfolio audience): full study incl. the B-vs-A program-overkill sign flip *investigated* via new `sim/program_overkill_check.ipynb` (30 replicate calibrations: expectation reverses, B 2.14% vs A 2.76% mean; item-2's +0.32% was quantile-draw luck) — every claim notebook-traceable. (2) `report/appendix-light-sources.md` **DRAFT — awaiting user review**; v3 verbatim framing sentence lost with old repo, flagged inside for restore. (3) README rewritten for the cold reader (headline results table, reading order, reproduction steps, honest scope). All 8 minimum success criteria met; all 7 notebooks verified top-to-bottom; schedule checkboxes closed (demo video skipped, optional). All 8 deliverables done (diagram = ASCII in report §3). Committed (3 commits), NOT pushed (rule 16) | User: review Appendix A draft + report, push. Project complete |
